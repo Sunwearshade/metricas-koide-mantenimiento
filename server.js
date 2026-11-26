@@ -53,6 +53,7 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
   ".png": "image/png",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
 };
 
 function readConfig() {
@@ -919,7 +920,10 @@ const { ADMIN, OP, CONSULTA } = auth.ROLES;
 const HOME = { [ADMIN]: "/", [OP]: "/operador-mantenimiento", [CONSULTA]: "/" };
 
 // Archivos que se sirven sin sesion (pantalla de login y recursos comunes).
-const PUBLIC_FILES = new Set(["/login.html", "/login.js", "/acceso.css", "/styles.css", "/favicon.ico"]);
+// PWA (2026-11-26): manifest, service worker y pwa.js tambien sin sesion (el navegador
+// los pide sin cookie al instalar / actualizar). No contienen datos.
+const PUBLIC_FILES = new Set(["/login.html", "/login.js", "/acceso.css", "/styles.css", "/favicon.ico",
+  "/manifest.webmanifest", "/sw.js", "/pwa.js"]);
 // Archivos para cualquier usuario con sesion.
 const SESSION_FILES = new Set(["/sesion.js", "/vendor/chart.umd.min.js"]);
 // Pantalla del operador (mantenimiento_op y mantenimiento_admin).
@@ -944,8 +948,17 @@ function redirect(res, location) {
   res.end();
 }
 
+// IP del cliente. Detras del proxy HTTPS de Apache (mismo equipo) la conexion llega
+// desde 127.0.0.1 y la IP real viene en X-Forwarded-For; solo se cree cuando la
+// conexion es local (nadie de la red puede falsearlo).
 function clientIp(req) {
-  return req.socket.remoteAddress || "";
+  const directa = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+  const xff = req.headers["x-forwarded-for"];
+  if ((directa === "127.0.0.1" || directa === "::1") && typeof xff === "string" && xff.trim()) {
+    const real = xff.split(",").pop().trim().replace(/^::ffff:/, "");
+    if (/^[0-9a-fA-F:.]{2,45}$/.test(real)) return real;
+  }
+  return directa;
 }
 
 async function handleAuth(req, res, url, user) {
